@@ -37,6 +37,7 @@ Workspaces	Alt + N / M	Next / previous workspace on this screen
 Workspaces	Alt + X	Move the workspace to the screen on the right
 Bar	CPU %	Click: btop, right click: orphaned processes using CPU, pick one to kill it (orange ⚠ = one is running)	~/.config/i3/scripts/strays_menu.sh
 Bar	RAM %	Click: RAM and swap usage, biggest processes
+Bar	Thermometer / snowflake	CPU temperature and fan speed (% of max), orange/red when CPU, GPU or SSD is hot. Click: every temperature, fans' rpm
 Bar	♪ Volume	Right click: mute, scroll: ±5% (highlighted when not muted)
 Bar	Tailscale logo	Click: connect, exit node, peers, copy IP (grey = off)	~/.config/i3/scripts/tailscale_menu.sh
 Bar	Network icon	Click: same as Super + N, scan the local networks, a tab per subnet, Enter SSHs into the device (~/git/netscan)	~/.local/bin/netscan rofi

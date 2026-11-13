@@ -33,8 +33,8 @@ workspaces, the bar, tmux, bash and vim.
 
 - **i3**: modes (resize, gaps, mouse, pass-through), workspaces, gaps.
 - **i3blocks bar**: CPU (orange warning sign when an orphaned process burns CPU, right click
-  to kill it), RAM, volume, disk, Tailscale (menu), netscan, Docker (running
-  containers, click opens [lazydocker](https://github.com/jesseduffield/lazydocker), not
+  to kill it), RAM, volume, disk, temperatures and fans, Tailscale (menu), netscan,
+  Docker (running containers, click opens [lazydocker](https://github.com/jesseduffield/lazydocker), not
   installed by `install.sh`, right click a shell in a container), bandwidth, power profile
   (menu), battery, keyboard layout, clock, break reminder, cheatsheet, screen layouts, power
   menu, tray (nm-applet and blueman, icons following the colorscheme).
