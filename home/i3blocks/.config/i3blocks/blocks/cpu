@@ -6,7 +6,7 @@
 # The text turns orange above WARN and red above CRIT. An orange warning sign next to it
 # means an orphaned process is burning CPU (~/.local/bin/strays: above STRAY_MIN % of one
 # core over STRAY_EVERY - 5 seconds, checked every STRAY_EVERY seconds in the background).
-# Left click opens btop, right click lists the strays.
+# Left click opens btop, right click lists the strays that check found.
 
 INTERVAL=${INTERVAL:-2}
 WARN=${WARN:-70}
@@ -16,7 +16,7 @@ STRAY_EVERY=${STRAY_EVERY:-30}
 STRAY_FLAG=${XDG_RUNTIME_DIR:-/tmp}/i3blocks-cpu-stray.$$
 STRAYS=~/.local/bin/strays
 
-trap 'rm -f "$STRAY_FLAG"; kill $(jobs -p) 2>/dev/null' EXIT
+trap 'rm -f "$STRAY_FLAG" "$STRAY_FLAG.new"; kill $(jobs -p) 2>/dev/null' EXIT
 
 # a persistent block gets its clicks on stdin, one JSON line per click (fd 3: a background
 # job of a script has /dev/null as stdin otherwise)
@@ -46,8 +46,10 @@ while true; do
 
   if [ -x "$STRAYS" ] && [ $(( SECONDS - LAST_CHECK )) -ge "$STRAY_EVERY" ]; then
     LAST_CHECK=$SECONDS
-    { "$STRAYS" -q -s $(( STRAY_EVERY - 5 )) "$STRAY_MIN" && touch "$STRAY_FLAG" \
-        || rm -f "$STRAY_FLAG"; } </dev/null >/dev/null 2>&1 &
+    # the flag file holds the strays found (strays -t lines), the strays menu lists them
+    { "$STRAYS" -t -s $(( STRAY_EVERY - 5 )) "$STRAY_MIN" > "$STRAY_FLAG.new" \
+        && mv "$STRAY_FLAG.new" "$STRAY_FLAG" \
+        || rm -f "$STRAY_FLAG" "$STRAY_FLAG.new"; } </dev/null 2>/dev/null &
   fi
 
   read_stat

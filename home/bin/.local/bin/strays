@@ -4,15 +4,16 @@
 # or a background task whose shell was killed. Such orphans are adopted by init (PID 1) or by
 # systemd --user, so they are the user processes with one of those as parent. Idle daemons
 # and apps started from i3 (tray applets, browsers) have the same parents, so only the ones
-# above MIN_CPU % of one core are listed. The folder they run in usually tells where they
-# came from.
+# above MIN_CPU % of one core are listed, and the ones owning an X window (an app started
+# from i3 rendering or computing, e.g. Bambu Studio slicing) are skipped. The folder they run
+# in usually tells where they came from.
 #
 # strays [-q|-t] [-s SECONDS] [MIN_CPU]
 #   MIN_CPU     default 10 (% of one core, a runaway loop is at 100)
 #   -s SECONDS  measure over that long (default 1)
 #   -q          print nothing, exit 0 when there is a stray (used by the CPU bar block)
 #   -t          one tab-separated line per stray: PID, CPU, running time, folder, command
-#               (used by the strays menu, right click on the CPU bar block)
+#               (used by the CPU bar block, whose list the strays menu shows)
 # then kill PID (or killp PID for its children too)
 
 QUIET=0
@@ -53,6 +54,8 @@ for pid in "${!START[@]}"; do
   ticks=$(cpu_ticks "$pid") || continue
   cpu=$(( 100 * (ticks - START[$pid]) / (HZ * SAMPLE) ))
   [ "$cpu" -lt "$MIN_CPU" ] && continue
+  # an app with a window, not a stray (no X display or no xdotool: nothing is skipped)
+  xdotool search --pid "$pid" >/dev/null 2>&1 && continue
   [ "$QUIET" -eq 1 ] && exit 0
   running=$(ps -o etime= -p "$pid" | tr -d ' ')
   folder=$(readlink "/proc/$pid/cwd")
