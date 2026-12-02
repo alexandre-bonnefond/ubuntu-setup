@@ -10,11 +10,13 @@
 # the tailscale operator (once): sudo tailscale set --operator=$USER
 #
 # Settings: ~/.config/tailscale-menu.json, per peer (by its tailnet name) the name shown
-# here, the SSH user, the camera and the microphone, and the SSH users already typed:
+# here, the SSH user, the camera and the microphone (picked in the camera window,
+# tailscale_camera.py), and the SSH users already typed:
 #   { "users": ["alex"], "peers": { "alex-t14": { "name": "T14", "user": "alex",
 #     "camera": "/dev/video0", "microphone": "default" } } }
 
-source "$(dirname "$(readlink -f "$0")")/lib/rofi_menu.sh"
+SCRIPTS=$(dirname "$(readlink -f "$0")")
+source "$SCRIPTS/lib/rofi_menu.sh"
 
 BAR_SIGNAL=12  # signal= of the [tailscale] block in the i3blocks config
 SETTINGS="$HOME/.config/tailscale-menu.json"
@@ -153,50 +155,16 @@ send_files() {
   run file cp "${files[@]}" "$2:" && notify "Sent to $1:\n$(basename -a "${files[@]}")" normal
 }
 
-# remote_devices NAME IP camera|microphone: the devices of the peer, "DEVICE<TAB>description"
-# per line, over SSH with keys only: nothing when offline or when SSH asks for a password
-remote_devices() {
-  local user cmd
-  user=$(peer_user "$1") || return 1
-  case $3 in
-    # the capture node of each camera (index 0, the others are metadata)
-    camera) cmd='for d in /sys/class/video4linux/video*; do [ "$(cat "$d/index")" = 0 ] && printf "/dev/%s\t%s\n" "${d##*/}" "$(cat "$d/name")"; done' ;;
-    microphone) cmd='ffmpeg -hide_banner -sources pulse 2>/dev/null | grep -v "\.monitor " | sed -n "s/^[* ] \([^ ]*\) \[\(.*\)\].*/\1\t\2/p"' ;;
-  esac
-  timeout 10 ssh -o BatchMode=yes -o ConnectTimeout=5 "$user@$2" "$cmd" 2>/dev/null
-}
-
-# pick_device NAME IP camera|microphone: asks for the device among the ones of the peer
-pick_device() {
-  local NAME=$1 IP=$2 KIND=$3 devices fallback first last mesg
-  if [ "$(peer_state "$IP")" == "online" ]; then
-    notify "Listing the ${KIND}s of $NAME..."
-    devices=$(remote_devices "$NAME" "$IP" "$KIND" | awk -F'\t' '{ printf "%s   %s\n", $1, $2 }')
-  fi
-  mesg="The ${KIND}s of $NAME   ·   Ctrl+Enter: use what is typed"
-  if [ -z "$devices" ]; then
-    mesg="Could not list the ${KIND}s of $NAME (offline, or SSH asks for a password): pick or type one"
-    [ "$KIND" == camera ] && fallback=$'/dev/video0\n/dev/video1\n/dev/video2'
-  fi
-  [ "$KIND" == microphone ] && first="default   the default microphone of $NAME" && last="off   no sound"
-  printf '%s\n' "$first" "$devices" "$fallback" "$last" | awk 'NF' | ask "${KIND^}" "$mesg" | awk '{ print $1 }'
-}
-
-# peer_settings NAME IP OS: name shown here, SSH user, camera and microphone (linux)
+# peer_settings NAME: name shown here, SSH user. Its camera and microphone are picked in
+# the camera window.
 peer_settings() {
-  local NAME=$1 IP=$2 OS=$3
-  local SHOWN DEFAULT_USER CAMERA MICROPHONE ACTIONS ENTRIES CHOICE VALUE
+  local NAME=$1
+  local SHOWN DEFAULT_USER ACTIONS ENTRIES CHOICE VALUE
   while true; do
     SHOWN=$(setting "$NAME" name)
     DEFAULT_USER=$(setting "$NAME" user)
     ACTIONS=(name user)
     ENTRIES=(""$'\t'"Shown as: ${SHOWN:-$NAME}" ""$'\t'"SSH user: ${DEFAULT_USER:-ask}")
-    if [ "$OS" == "linux" ]; then
-      CAMERA=$(setting "$NAME" camera)
-      MICROPHONE=$(setting "$NAME" microphone)
-      ACTIONS+=(camera microphone)
-      ENTRIES+=(""$'\t'"Camera: ${CAMERA:-/dev/video0}" ""$'\t'"Microphone: ${MICROPHONE:-default}")
-    fi
     CHOICE=$(MENU_STYLE=list rofi_menu "$NAME: settings" "Saved in ~/.config/tailscale-menu.json" "" "${ENTRIES[@]}") || return 0
 
     case "${ACTIONS[$CHOICE]}" in
@@ -212,31 +180,8 @@ peer_settings() {
         set_setting "$NAME" user "$VALUE"
         [ -n "$VALUE" ] && remember_user "$VALUE"
         ;;
-      camera|microphone)
-        VALUE=$(pick_device "$NAME" "$IP" "${ACTIONS[$CHOICE]}")
-        [ -n "$VALUE" ] && set_setting "$NAME" "${ACTIONS[$CHOICE]}" "$VALUE"
-        ;;
     esac
   done
-}
-
-# stream_camera NAME IP: the camera (and microphone) of the peer in mpv, through SSH. The
-# remote ffmpeg is killed when the stream ends (mpv closed, Ctrl+C, connection dropped):
-# ssh then closes its stdin, which it watches.
-stream_camera() {
-  local NAME=$1 IP=$2 REMOTE_USER CAMERA MICROPHONE FFMPEG REMOTE
-  REMOTE_USER=$(peer_user "$NAME") || return
-  CAMERA=$(setting "$NAME" camera)
-  MICROPHONE=$(setting "$NAME" microphone)
-  FFMPEG="ffmpeg -nostdin -loglevel error -f v4l2 -thread_queue_size 512 -framerate 15 -video_size 640x480 -i $(printf %q "${CAMERA:-/dev/video0}")"
-  if [ "${MICROPHONE:-default}" != "off" ]; then
-    FFMPEG+=" -f pulse -thread_queue_size 512 -i $(printf %q "${MICROPHONE:-default}") -c:a mp2 -b:a 128k -ar 44100"
-  fi
-  FFMPEG+=" -c:v mpeg1video -b:v 800k -f mpegts -"
-  REMOTE="exec 3<&0; $FFMPEG </dev/null & p=\$!; (cat <&3 >/dev/null; kill \$p; sleep 1; kill -9 \$p) >/dev/null 2>&1 & wait \$p"
-  # the status is the one of mpv: closing it is a success, nothing to play an error
-  in_terminal "camera $NAME" bash -c 'ssh "$1" "$2" | mpv --no-input-terminal --profile=low-latency --no-cache --title="$3" -' \
-    _ "$REMOTE_USER@$IP" "$REMOTE" "$NAME: camera"
 }
 
 peer_menu() {
@@ -248,7 +193,7 @@ peer_menu() {
   [ -n "$SHOWN" ] && INFO="$NAME   ·   $INFO"
 
   # what the peer can do: phones (iOS, android) have no SSH or RDP server, only Taildrop.
-  # A Tailscale SSH server runs on linux and macOS, the camera command is for linux.
+  # A Tailscale SSH server runs on linux and macOS, the camera window is for linux.
   local ACTIONS=() ENTRIES=()
   case "$OS" in
     linux|macOS|windows|freebsd|openbsd)
@@ -317,9 +262,11 @@ peer_menu() {
       setsid -f remmina -c "rdp://$IP" >/dev/null 2>&1
       ;;
 
-    # its camera and microphone (Settings), the peer needs ffmpeg and an SSH server
+    # its camera and microphone in a window, where they are picked. The peer needs ffmpeg
+    # and an SSH server with your key (the window offers to set it up)
     camera)
-      stream_camera "$NAME" "$IP"
+      REMOTE_USER=$(peer_user "$NAME") || return
+      setsid -f "$SCRIPTS/tailscale_camera.py" "$NAME" "$IP" "$REMOTE_USER" "${SHOWN:-$NAME}" >/dev/null 2>&1
       ;;
 
     # Taildrop: on a phone they land in the Tailscale app (iOS: Files, Tailscale)
@@ -332,7 +279,7 @@ peer_menu() {
       ;;
 
     settings)
-      peer_settings "$NAME" "$IP" "$OS"
+      peer_settings "$NAME"
       peer_menu "$@"
       ;;
 

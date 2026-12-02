@@ -67,3 +67,9 @@ btop
 # remote desktop (RDP) of a Tailscale peer, from the Tailscale menu
 remmina
 remmina-plugin-rdp
+# Tailscale menu: the camera window (tailscale_camera.py, also ffmpeg on the peer whose
+# camera is shown), the file chooser of Send files
+ffmpeg
+python3-gi
+gir1.2-gtk-4.0
+zenity
